@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes, maximum-scale=2.0">
+<title>Stadt-Detailansicht – OSM-Grenzen</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: linear-gradient(135deg, #0f172a, #111827);
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      touch-action: manipulation;
+    }
+
+    .split-container { display:flex; width:100vw; height:100vh; }
+    @media (max-width: 900px) {
+      .split-container { flex-direction: column; }
+      .overview-map, .detail-map { width:100% !important; height:50% !important; border-right:none; border-bottom:4px solid #ff7a59; }
+      .split-handle { width:100%; height:8px; cursor:ns-resize; }
+    }
+
+    .overview-map { width:35%; height:100vh; position:relative; border-right:4px solid #ff7a59; min-width:260px; }
+    .detail-map { width:65%; height:100vh; position:relative; min-width:320px; }
+    .split-handle { width:8px; background:linear-gradient(180deg,#ff7a59,#e94560); cursor:ew-resize; z-index:200; }
+
+    .stadt-liste {
+      position:absolute; top:12px; left:12px; right:12px; z-index:1000;
+      background:rgba(15,23,42,0.97); backdrop-filter:blur(16px);
+      border-radius:16px; padding:14px; border:2px solid rgba(255,122,89,0.9);
+      max-height:65vh; overflow-y:auto; box-shadow:0 10px 30px rgba(0,0,0,0.4);
+    }
+
+    .search-row { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+    .search-input {
+      flex:1; min-width:200px; padding:14px; border-radius:12px;
+      border:1px solid rgba(255,122,89,0.8); background:rgba(255,255,255,0.09);
+      color:white; outline:none; font-size:16px;
+    }
+
+    .top-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+    .small-btn {
+      padding:12px 16px; border-radius:10px; border:2px solid rgba(255,122,89,0.9);
+      background:rgba(255,122,89,0.15); color:white; font-size:14px; font-weight:600;
+      cursor:pointer; flex:1; min-width:110px; text-align:center;
+    }
+    .small-btn:hover { background:#ff7a59; color:black; }
+
+    .filter-buttons { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 12px 0; }
+    .filter-btn {
+      padding:8px 14px; border-radius:20px; font-size:13px; cursor:pointer;
+      border:1px solid rgba(255,122,89,0.7); background:rgba(255,255,255,0.08); color:white;
+    }
+    .filter-btn.active { background:#ff7a59; color:black; font-weight:bold; }
+
+    .stadt-item {
+      padding:12px 14px; margin:6px 0; background:rgba(255,255,255,0.07);
+      border-radius:12px; cursor:pointer; transition:all 0.2s;
+      display:flex; align-items:center; justify-content:space-between;
+      border-left:4px solid #ff7a59;
+    }
+    .stadt-item:hover { background:rgba(255,255,255,0.15); }
+    .stadt-item.ausgewaehlt { background:#e94560; border-left:4px solid white; }
+
+    .fixed-farben {
+      position:fixed; bottom:16px; left:16px; z-index:1000;
+      background:rgba(15,23,42,0.96); backdrop-filter:blur(16px);
+      border-radius:16px; padding:14px; border:2px solid #ff7a59;
+    }
+    .farb-btn {
+      width:52px; height:52px; border-radius:12px; border:3px solid rgba(255,255,255,0.5);
+      cursor:pointer; font-size:24px; display:flex; align-items:center; justify-content:center;
+    }
+
+    .zoom-controls { position:absolute; bottom:20px; right:20px; z-index:200; display:flex; flex-direction:column; gap:10px; }
+    .zoom-btn {
+      width:54px; height:54px; border-radius:50%; font-size:26px;
+      background:rgba(15,23,42,0.92); border:2px solid #ff7a59; color:white;
+    }
+
+    .toast {
+      position:fixed; top:20px; left:50%; transform:translateX(-50%);
+      background:rgba(15,23,42,0.95); border:1px solid #ff7a59; color:#ffd2c0;
+      padding:14px 22px; border-radius:9999px; font-size:15px; z-index:9999;
+      opacity:0; transition:opacity 0.3s;
+    }
+	/* Dropdown Button */
+    #stadtListeToggle {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 1000;
+      padding: 12px 20px;
+      background: rgba(15,23,42,0.95);
+      color: #ffb08f;
+      border: 2px solid #ff7a59;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    }
+
+    /* Dropdown Panel */
+    .stadt-liste {
+      position:absolute; 
+      top: 68px; 
+      left:12px; 
+      right:12px; 
+      z-index:999;
+      background:rgba(15,23,42,0.97); 
+      backdrop-filter:blur(16px);
+      border-radius:16px; 
+      padding:14px; 
+      border:2px solid rgba(255,122,89,0.9);
+      max-height:68vh; 
+      overflow-y:auto; 
+      box-shadow:0 10px 30px rgba(0,0,0,0.5);
+      display: none; /* Standardmäßig geschlossen */
+    }
+	* { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: linear-gradient(135deg, #0f172a, #111827);
+      overflow: hidden;
+      height: 100vh;
+      width: 100vw;
+      touch-action: manipulation;
+    }
+
+    .split-container { display:flex; width:100vw; height:100vh; }
+    @media (max-width: 900px) {
+      .split-container { flex-direction: column; }
+      .overview-map, .detail-map { width:100% !important; height:50% !important; border-right:none; border-bottom:4px solid #ff7a59; }
+      .split-handle { width:100%; height:8px; cursor:ns-resize; }
+    }
+
+    .overview-map { width:35%; height:100vh; position:relative; border-right:4px solid #ff7a59; min-width:260px; }
+    .detail-map { width:65%; height:100vh; position:relative; min-width:320px; }
+    .split-handle { width:8px; background:linear-gradient(180deg,#ff7a59,#e94560); cursor:ew-resize; z-index:200; }
+
+    /* Dropdown Button */
+    #stadtListeToggle {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      z-index: 1000;
+      padding: 12px 20px;
+      background: rgba(15,23,42,0.95);
+      color: #ffb08f;
+      border: 2px solid #ff7a59;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    }
+
+    /* Dropdown Panel */
+    .stadt-liste {
+      position:absolute; 
+      top: 68px; 
+      left:12px; 
+      right:12px; 
+      z-index:999;
+      background:rgba(15,23,42,0.97); 
+      backdrop-filter:blur(16px);
+      border-radius:16px; 
+      padding:14px; 
+      border:2px solid rgba(255,122,89,0.9);
+      max-height:68vh; 
+      overflow-y:auto; 
+      box-shadow:0 10px 30px rgba(0,0,0,0.5);
+      display: none; /* Standardmäßig geschlossen */
+    }
+    .stadt-liste.show { display: block; }
+
+    .search-row { display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+    .search-input {
+      flex:1; min-width:200px; padding:14px; border-radius:12px;
+      border:1px solid rgba(255,122,89,0.8); background:rgba(255,255,255,0.09);
+      color:white; outline:none; font-size:16px;
+    }
+
+    .top-actions { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
+    .small-btn {
+      padding:12px 16px; border-radius:10px; border:2px solid rgba(255,122,89,0.9);
+      background:rgba(255,122,89,0.15); color:white; font-size:14px; font-weight:600;
+      cursor:pointer; flex:1; min-width:110px; text-align:center;
+    }
+    .small-btn:hover { background:#ff7a59; color:black; }
+
+    .filter-buttons { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0 12px 0; }
+    .filter-btn {
+      padding:8px 14px; border-radius:20px; font-size:13px; cursor:pointer;
+      border:1px solid rgba(255,122,89,0.7); background:rgba(255,255,255,0.08); color:white;
+    }
+    .filter-btn.active { background:#ff7a59; color:black; font-weight:bold; }
+
+    .stadt-item {
+      padding:12px 14px; margin:6px 0; background:rgba(255,255,255,0.07);
+      border-radius:12px; cursor:pointer; transition:all 0.2s;
+      display:flex; align-items:center; justify-content:space-between;
+      border-left:4px solid #ff7a59;
+    }
+    .stadt-item:hover { background:rgba(255,255,255,0.15); }
+    .stadt-item.ausgewaehlt { background:#e94560; border-left:4px solid white; }
+
+    .fixed-farben, .zoom-controls { z-index: 1000; }
+    .toast { z-index: 9999; }
+    .toast.show { opacity:1; }
+</style>
+</head>
+<body>
+<div id="toast" class="toast"></div>
+
+<div class="split-container">
+  <div class="overview-map" id="overviewPanel">
+    <div id="overviewMapContainer" style="height:100%;width:100%;"></div>
+    
+    <!-- Toggle Button -->
+    <div id="stadtListeToggle">📋 Städte Liste ▼</div>
+
+    <!-- Dropdown Panel -->
+    <div class="stadt-liste" id="stadtListePanel">
+      <div class="search-row">
+        <input id="searchInput" class="search-input" type="text" placeholder="Stadt suchen..." />
+      </div>
+
+      <div class="top-actions">
+        <button class="small-btn" id="btnSortName">ABC sortieren</button>
+        <button class="small-btn" id="btnSortColor">Nach Farbe</button>
+        <button class="small-btn" id="btnExportGeoJSON">📤 GeoJSON</button>
+        <button class="small-btn" id="btnExportState">💾 JSON Speichern</button>
+        <button class="small-btn" id="btnImportState">📂 JSON Laden</button>
+        <button class="small-btn" id="btnResetColors">🔄 Reset</button>
+      </div>
+
+      <div class="filter-buttons" id="colorFilter"></div>
+      <div id="stadtListeContainer"></div>
+    </div>
+  </div>
+
+  <div class="split-handle" id="splitHandle"></div>
+
+  <div class="detail-map" id="detailPanel">
+    <div id="detailMapContainer" style="height:100%;width:100%;"></div>
+
+    <div class="fixed-farben">
+      <div style="color:#ffb08f; text-align:center; margin-bottom:10px; font-weight:bold;">Farbe zuweisen</div>
+      <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+        <div class="farb-btn rot" data-farbe="rot">🔴</div>
+        <div class="farb-btn gelb" data-farbe="gelb">🟡</div>
+        <div class="farb-btn gruen" data-farbe="gruen">🟢</div>
+        <div class="farb-btn grau" data-farbe="grau">⚫</div>
+      </div>
+    </div>
+
+    <div class="zoom-controls">
+      <div class="zoom-btn" id="zIn">+</div>
+      <div class="zoom-btn" id="zOut">−</div>
+      <div class="zoom-btn" id="zReset">⟳</div>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="importInput" accept=".json" style="display:none;">
+<script>
+const FARBEN = { rot: '#ff3333', gelb: '#ffcc00', gruen: '#33cc33', grau: '#888888' };
+
+const STAEDTE = [ /* Deine Städteliste */ 
+  { id: 0, name: 'Badenweiler', osmName: 'Badenweiler', zentrum: [47.797, 7.677] },
+  { id: 1, name: 'Müllheim', osmName: 'Müllheim', zentrum: [47.806, 7.626] },
+  { id: 2, name: 'Staufen', osmName: 'Staufen im Breisgau', zentrum: [47.882, 7.729] },
+  { id: 3, name: 'Sulzburg', osmName: 'Sulzburg', zentrum: [47.838, 7.705] },
+  { id: 4, name: 'Bad Krozingen', osmName: 'Bad Krozingen', zentrum: [47.918, 7.708] },
+  { id: 5, name: 'Heitersheim', osmName: 'Heitersheim', zentrum: [47.869, 7.659] },
+  { id: 6, name: 'Neuenburg am Rhein', osmName: 'Neuenburg am Rhein', zentrum: [47.812, 7.558] },
+  { id: 7, name: 'Todtnau', osmName: 'Todtnau', zentrum: [47.828, 7.943] },
+  { id: 8, name: 'Schönau im Schwarzwald', osmName: 'Schönau im Schwarzwald', zentrum: [47.786, 7.894] },
+  { id: 9, name: 'Utzenfeld', osmName: 'Utzenfeld', zentrum: [47.802, 7.913] },
+  { id: 10, name: 'Wieden', osmName: 'Wieden', zentrum: [47.840, 7.871] },
+  { id: 11, name: 'Aitern', osmName: 'Aitern', zentrum: [47.802, 7.902] },
+  { id: 12, name: 'Todtnauberg', osmName: 'Todtnauberg', zentrum: [47.838, 7.958] },
+  { id: 13, name: 'Schopfheim', osmName: 'Schopfheim', zentrum: [47.650, 7.820] },
+  { id: 14, name: 'Zell im Wiesental', osmName: 'Zell im Wiesental', zentrum: [47.705, 7.858] },
+  { id: 15, name: 'Hausen im Wiesental', osmName: 'Hausen im Wiesental', zentrum: [47.680, 7.837] },
+  { id: 16, name: 'Maulburg', osmName: 'Maulburg', zentrum: [47.645, 7.782] },
+  { id: 17, name: 'Steinen', osmName: 'Steinen', zentrum: [47.643, 7.740] },
+  { id: 18, name: 'Wieslet', osmName: 'Wieslet', zentrum: [47.687, 7.810] },
+  { id: 19, name: 'Gersbach', osmName: 'Gersbach', zentrum: [47.697, 7.917] },
+  { id: 20, name: 'Kandern', osmName: 'Kandern', zentrum: [47.714, 7.660] },
+  { id: 21, name: 'Malsburg-Marzell', osmName: 'Malsburg-Marzell', zentrum: [47.736, 7.720] },
+  { id: 22, name: 'Vogelbach', osmName: 'Vogelbach', zentrum: [47.743, 7.743] },
+  { id: 23, name: 'Marbach', osmName: 'Marbach', zentrum: [47.752, 7.756] },
+  { id: 24, name: 'Schliengen', osmName: 'Schliengen', zentrum: [47.755, 7.577] },
+  { id: 25, name: 'Auggen', osmName: 'Auggen', zentrum: [47.786, 7.595] },
+  { id: 26, name: 'Feldberg', osmName: 'Feldberg (Markgräflerland)', zentrum: [47.855, 7.624] },
+  { id: 27, name: 'Britzingen', osmName: 'Britzingen', zentrum: [47.823, 7.654] },
+  { id: 32, name: 'Lörrach', osmName: 'Lörrach', zentrum: [47.615, 7.661] },
+  { id: 33, name: 'Weil am Rhein', osmName: 'Weil am Rhein', zentrum: [47.595, 7.610] },
+  { id: 34, name: 'Grenzach-Wyhlen', osmName: 'Grenzach-Wyhlen', zentrum: [47.548, 7.660] },
+  { id: 35, name: 'Binzen', osmName: 'Binzen', zentrum: [47.631, 7.620] },
+  { id: 36, name: 'Rümmingen', osmName: 'Rümmingen', zentrum: [47.640, 7.640] },
+  { id: 37, name: 'Wittlingen', osmName: 'Wittlingen', zentrum: [47.655, 7.650] },
+  { id: 38, name: 'Eimeldingen', osmName: 'Eimeldingen', zentrum: [47.630, 7.600] },
+  { id: 39, name: 'Fischingen', osmName: 'Fischingen', zentrum: [47.610, 7.600] },
+  { id: 40, name: 'Efringen-Kirchen', osmName: 'Efringen-Kirchen', zentrum: [47.656, 7.565] },
+  { id: 41, name: 'Kleinkems', osmName: 'Kleinkems', zentrum: [47.675, 7.548] },
+  { id: 42, name: 'Istein', osmName: 'Istein', zentrum: [47.665, 7.538] },
+  { id: 43, name: 'Rheinweiler', osmName: 'Rheinweiler', zentrum: [47.745, 7.558] },
+  { id: 44, name: 'Lipburg', osmName: 'Lipburg', zentrum: [47.784, 7.718] },
+  { id: 45, name: 'Schweighof', osmName: 'Schweighof', zentrum: [47.800, 7.696] },
+  { id: 46, name: 'Hochblauen', osmName: 'Hochblauen', zentrum: [47.775, 7.705] },
+  { id: 47, name: 'Eldberg', osmName: 'Eldberg', zentrum: [47.769, 7.730] },
+  { id: 48, name: 'Niederweiler', osmName: 'Niederweiler', zentrum: [47.805, 7.654] }
+];
+
+let stadtDaten = {};
+let ausgewaehlt = null;
+let ovLayers = new Map();
+let detailLayer = null;
+let searchTerm = '';
+let currentSort = 'name';
+let activeColorFilters = new Set();
+
+let boundaryCache = JSON.parse(localStorage.getItem('boundaryCache_v2') || '{}');
+let colorCache = JSON.parse(localStorage.getItem('colorCache_v2') || '{}');
+
+// Karten
+const ovMap = L.map('overviewMapContainer').setView([47.86, 7.67], 11);
+L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenTopoMap', maxZoom: 17 }).addTo(ovMap);
+
+const dtMap = L.map('detailMapContainer').setView([47.86, 7.67], 13);
+L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { attribution: '© OpenTopoMap', maxZoom: 17 }).addTo(dtMap);
+function exportState() {
+  const state = {
+    version: "2.0",
+    exportDate: new Date().toISOString(),
+    colorCache: colorCache,
+    boundaryCache: boundaryCache
+  };
+
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stadtgrenzen_state_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('💾 Aktueller Stand als JSON gespeichert!', 3000);
+}
+
+function importState(file) {
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const state = JSON.parse(e.target.result);
+      if (state.colorCache) colorCache = state.colorCache;
+      if (state.boundaryCache) boundaryCache = state.boundaryCache;
+
+      localStorage.setItem('colorCache_v2', JSON.stringify(colorCache));
+      localStorage.setItem('boundaryCache_v2', JSON.stringify(boundaryCache));
+
+      // Neu laden
+      location.reload();
+      toast('✅ JSON erfolgreich geladen!', 3000);
+    } catch (err) {
+      toast('❌ Fehler beim Laden der JSON-Datei', 3000);
+    }
+  };
+  reader.readAsText(file);
+}
+function toast(msg, dauer = 2200) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dauer);
+}
+
+function saveState() {
+  localStorage.setItem('boundaryCache_v2', JSON.stringify(boundaryCache));
+  localStorage.setItem('colorCache_v2', JSON.stringify(colorCache));
+}
+
+function colorKeyToHex(key) {
+  return FARBEN[key] || '#888888';
+}
+
+function dist(a, b) {
+  const dlat = a[0] - b[0], dlon = a[1] - b[1];
+  return Math.sqrt(dlat*dlat + dlon*dlon);
+}
+
+function verbindeRings(rings) {
+  if (!rings || !rings.length) return [];
+  if (rings.length === 1) return rings[0];
+  let result = rings[0].slice();
+  let remaining = rings.slice(1);
+  for (let i = 0; i < 100 && remaining.length > 0; i++) {
+    let last = result[result.length - 1];
+    let bestIdx = -1, bestDist = Infinity, bestReverse = false;
+    remaining.forEach((seg, idx) => {
+      let d1 = dist(last, seg[0]);
+      let d2 = dist(last, seg[seg.length-1]);
+      if (d1 < bestDist) { bestDist = d1; bestIdx = idx; bestReverse = false; }
+      if (d2 < bestDist) { bestDist = d2; bestIdx = idx; bestReverse = true; }
+    });
+    if (bestIdx === -1) break;
+    let seg = remaining.splice(bestIdx, 1)[0];
+    if (bestReverse) seg = seg.slice().reverse();
+    result = result.concat(seg.slice(1));
+  }
+  return result;
+}
+
+// GeoJSON Export
+function exportGeoJSON() {
+  const features = STAEDTE.map(stadt => {
+    const data = stadtDaten[stadt.id];
+    if (!data || !data.grenze || data.grenze.length === 0) return null;
+    return {
+      type: "Feature",
+      geometry: { type: "Polygon", coordinates: [data.grenze] },
+      properties: {
+        id: stadt.id,
+        name: stadt.name,
+        farbe: data.farbe,
+        farbeHex: colorKeyToHex(data.farbe)
+      }
+    };
+  }).filter(Boolean);
+
+  const geojson = {
+    type: "FeatureCollection",
+    features: features,
+    properties: { exportDate: new Date().toISOString() }
+  };
+
+  const blob = new Blob([JSON.stringify(geojson, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `stadtgrenzen_${new Date().toISOString().slice(0,10)}.geojson`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('📤 GeoJSON heruntergeladen!', 3000);
+}
+
+// Rest der Funktionen (ladeGrenze, etc.)
+async function findeRelationId(stadt) {
+  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(stadt.osmName)}&format=jsonv2&limit=5&countrycodes=de`;
+  const res = await fetch(url, { headers: { 'User-Agent': 'StadtGrenzenTool/1.0' } });
+  const data = await res.json();
+  const rel = data.find(h => h.osm_type === 'relation') || data[0];
+  return rel.osm_id;
+}
+
+async function ladeGrenze(stadt) {
+  if (boundaryCache[stadt.id]) return boundaryCache[stadt.id];
+  const osmId = await findeRelationId(stadt);
+  const query = `[out:json][timeout:35];relation(${osmId});out body geom;`;
+  const res = await fetch('https://overpass-api.de/api/interpreter', {
+    method: 'POST', body: 'data=' + encodeURIComponent(query)
+  });
+  const ovData = await res.json();
+  const el = ovData.elements[0];
+  const rings = el.members.filter(m => m.type === 'way' && m.geometry)
+    .map(m => m.geometry.map(p => [p.lat, p.lon]));
+  const polygon = verbindeRings(rings);
+  boundaryCache[stadt.id] = polygon;
+  saveState();
+  return polygon;
+}
+
+function setzeLadeStatus(id, loading, fehler = false) {
+  const item = document.getElementById('stadtItem_' + id);
+  if (item) {
+    item.classList.toggle('loading', loading);
+    const dot = item.querySelector('.status-dot');
+    if (dot) dot.style.background = fehler ? '#ff4444' : (loading ? '#ffcc00' : '#33cc33');
+  }
+}
+
+function markiereStadtInListe(stadtId, farbeHex) {
+  const el = document.getElementById(`stadtItem_${stadtId}`);
+  if (el) {
+    const original = el.style.backgroundColor;
+    el.style.backgroundColor = farbeHex + '99';
+    setTimeout(() => el.style.backgroundColor = original, 2500);
+  }
+}
+
+function zeichneStadtInUebersicht(id) {
+  if (ovLayers.has(id)) ovMap.removeLayer(ovLayers.get(id));
+  const data = stadtDaten[id];
+  if (!data?.grenze?.length) return;
+  const stadt = STAEDTE.find(s => s.id === id);
+  const farbe = colorKeyToHex(data.farbe);
+  const poly = L.polygon(data.grenze, { color: '#ff7a59', weight: 2.5, fillColor: farbe, fillOpacity: 0.55 }).addTo(ovMap);
+  poly.bindTooltip(stadt.name, { sticky: true });
+  poly.on('click', () => waehleStadt(id));
+  ovLayers.set(id, poly);
+}
+
+function zeigeDetail(id) {
+  if (detailLayer) dtMap.removeLayer(detailLayer);
+  const data = stadtDaten[id];
+  if (!data?.grenze?.length) return;
+  const stadt = STAEDTE.find(s => s.id === id);
+  const farbe = colorKeyToHex(data.farbe);
+  detailLayer = L.polygon(data.grenze, { color: '#ff7a59', weight: 4, fillColor: farbe, fillOpacity: 0.65 }).addTo(dtMap);
+  detailLayer.bindTooltip(stadt.name, { sticky: true });
+  dtMap.fitBounds(detailLayer.getBounds(), { padding: [40, 40] });
+}
+
+function waehleStadt(id) {
+  ausgewaehlt = id;
+  ovLayers.forEach((layer, sid) => {
+    const d = stadtDaten[sid];
+    const farbe = d ? colorKeyToHex(d.farbe) : '#888888';
+    layer.setStyle(sid === id ? 
+      { weight: 5, color: '#ffffff', fillOpacity: 0.8, fillColor: farbe } : 
+      { weight: 2.5, color: '#ff7a59', fillOpacity: 0.55, fillColor: farbe });
+  });
+  if (stadtDaten[id]) zeigeDetail(id);
+  aktualisiereStadtListe();
+}
+
+function aendereFarbe(id, farbKey) {
+  if (!stadtDaten[id]) stadtDaten[id] = { farbe: farbKey, grenze: [] };
+  stadtDaten[id].farbe = farbKey;
+  colorCache[id] = farbKey;
+  saveState();
+
+  const farbeHex = colorKeyToHex(farbKey);
+  if (ovLayers.has(id)) ovLayers.get(id).setStyle({ fillColor: farbeHex });
+  if (detailLayer && ausgewaehlt === id) detailLayer.setStyle({ fillColor: farbeHex });
+
+  markiereStadtInListe(id, farbeHex);
+  aktualisiereStadtListe();
+  toast(`Farbe für ${STAEDTE.find(s => s.id === id).name} geändert`, 1500);
+}
+
+function aktualisiereStadtListe() {
+  const container = document.getElementById('stadtListeContainer');
+  container.innerHTML = '';
+
+  let gefiltert = STAEDTE.filter(s => {
+    const match = s.name.toLowerCase().includes(searchTerm.toLowerCase()) || s.osmName.toLowerCase().includes(searchTerm.toLowerCase());
+    if (!match) return false;
+    if (activeColorFilters.size === 0) return true;
+    const data = stadtDaten[s.id];
+    return data && activeColorFilters.has(data.farbe);
+  });
+
+  if (currentSort === 'name') gefiltert.sort((a,b) => a.name.localeCompare(b.name));
+  if (currentSort === 'color') gefiltert.sort((a,b) => (stadtDaten[a.id]?.farbe || 'grau').localeCompare(stadtDaten[b.id]?.farbe || 'grau'));
+
+  gefiltert.forEach(stadt => {
+    const data = stadtDaten[stadt.id];
+    const farbeHex = data ? colorKeyToHex(data.farbe) : '#555';
+    const item = document.createElement('div');
+    item.className = `stadt-item ${ausgewaehlt === stadt.id ? 'ausgewaehlt' : ''}`;
+    item.id = 'stadtItem_' + stadt.id;
+    item.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;">
+        <div class="status-dot" style="background:${data ? '#33cc33' : '#ffcc00'}; width:10px;height:10px;border-radius:50%;"></div>
+        <span>${stadt.name}</span>
+      </div>
+      <span style="background:${farbeHex}; padding:4px 10px; border-radius:20px; font-size:12px;">${data ? data.farbe.toUpperCase() : '…'}</span>
+    `;
+    item.addEventListener('click', () => waehleStadt(stadt.id));
+    container.appendChild(item);
+  });
+}
+
+// Farbfilter
+function createColorFilters() {
+  const container = document.getElementById('colorFilter');
+  container.innerHTML = '<span style="color:#ffb08f;margin-right:8px;">Filter:</span>';
+  Object.keys(FARBEN).forEach(key => {
+    const btn = document.createElement('div');
+    btn.className = 'filter-btn';
+    btn.style.background = FARBEN[key];
+    btn.style.color = key === 'gelb' ? '#000' : '#fff';
+    btn.textContent = key.toUpperCase().slice(0,1);
+    btn.addEventListener('click', () => {
+      if (activeColorFilters.has(key)) activeColorFilters.delete(key);
+      else activeColorFilters.add(key);
+      btn.classList.toggle('active');
+      aktualisiereStadtListe();
+    });
+    container.appendChild(btn);
+  });
+}
+function toggleStadtListe() {
+  const panel = document.getElementById('stadtListePanel');
+  const toggleBtn = document.getElementById('stadtListeToggle');
+  
+  panel.classList.toggle('show');
+  
+  if (panel.classList.contains('show')) {
+    toggleBtn.textContent = "📋 Städte Liste ▲";
+    resetAutoClose();
+  } else {
+    toggleBtn.textContent = "📋 Städte Liste ▼";
+  }
+}
+
+function resetAutoClose() {
+  if (autoCloseTimeout) clearTimeout(autoCloseTimeout);
+  autoCloseTimeout = setTimeout(() => {
+    document.getElementById('stadtListePanel').classList.remove('show');
+    document.getElementById('stadtListeToggle').textContent = "📋 Städte Liste ▼";
+  }, 10000); // 10 Sekunden
+}
+
+// Event Listener für Toggle Button
+document.getElementById('stadtListeToggle').addEventListener('click', toggleStadtListe);
+
+// Initial laden + alle Event Listener
+document.getElementById('searchInput').addEventListener('input', e => {
+  searchTerm = e.target.value.trim();
+  aktualisiereStadtListe();
+});
+document.getElementById('btnExportState').addEventListener('click', exportState);
+document.getElementById('btnImportState').addEventListener('click', () => {
+  document.getElementById('importInput').click();
+});
+document.getElementById('importInput').addEventListener('change', e => {
+  if (e.target.files.length > 0) importState(e.target.files[0]);
+});
+document.getElementById('btnSortName').addEventListener('click', () => { currentSort = 'name'; aktualisiereStadtListe(); });
+document.getElementById('btnSortColor').addEventListener('click', () => { currentSort = 'color'; aktualisiereStadtListe(); });
+document.getElementById('btnExportGeoJSON').addEventListener('click', exportGeoJSON);
+document.getElementById('btnResetColors').addEventListener('click', () => {
+  if (confirm('Alle Farben zurücksetzen?')) {
+    colorCache = {};
+    Object.keys(stadtDaten).forEach(id => { if(stadtDaten[id]) stadtDaten[id].farbe = 'grau'; });
+    saveState();
+    ovLayers.forEach(l => l.setStyle({fillColor: '#888888'}));
+    if (detailLayer) detailLayer.setStyle({fillColor: '#888888'});
+    aktualisiereStadtListe();
+    toast('Farben zurückgesetzt');
+  }
+});
+
+document.querySelectorAll('.farb-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (ausgewaehlt === null) return toast('Bitte zuerst eine Stadt auswählen!');
+    aendereFarbe(ausgewaehlt, btn.dataset.farbe);
+  });
+});
+
+async function initialLaden() {
+  createColorFilters();
+  aktualisiereStadtListe();
+
+  for (const stadt of STAEDTE) {
+    try {
+      const grenze = await ladeGrenze(stadt);
+      stadtDaten[stadt.id] = { farbe: colorCache[stadt.id] || 'grau', grenze };
+      zeichneStadtInUebersicht(stadt.id);
+    } catch (e) {
+      stadtDaten[stadt.id] = { farbe: colorCache[stadt.id] || 'grau', grenze: [] };
+    }
+    aktualisiereStadtListe();
+    await new Promise(r => setTimeout(r, 80));
+  }
+
+  toast('✅ Alle Städte geladen! Klicke auf eine Stadt und dann auf eine Farbe.', 4000);
+  if (STAEDTE[0]) waehleStadt(STAEDTE[0].id);
+}
+
+initialLaden();
+</script>
+</body>
+</html>
